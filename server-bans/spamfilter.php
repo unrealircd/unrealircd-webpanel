@@ -158,6 +158,8 @@ if (!empty($_POST))
 }
 
 $spamfilter = $rpc->spamfilter()->getAll();
+if (!is_array($spamfilter))
+	$spamfilter = [];
 ?>
 
 <h4>Spamfilter Overview</h4><br>
@@ -270,7 +272,7 @@ $spamfilter = $rpc->spamfilter()->getAll();
 		</div></div></div></div>
 
 	
-	<table class="container-xxl table-sm table-responsive caption-top table-striped">
+	<table id="sf_table" class="container-xxl table-sm table-responsive caption-top table-striped table-hover">
 	<thead class="table-primary"><form action="spamfilter.php" method="post">
 	<th><input type="checkbox" label='selectall' onClick="toggle_sf(this)" /></th>
 	<th>Match Type</th>
@@ -284,10 +286,14 @@ $spamfilter = $rpc->spamfilter()->getAll();
 				</thead>
 	
 	<?php
-		foreach($spamfilter as $sf)
+		foreach($spamfilter as $idx => $sf)
 		{
-			echo "<tr>";
-			echo "<td><input type=\"checkbox\" value=\"" . h(base64_encode($sf->name).",".base64_encode($sf->match_type).",".base64_encode($sf->spamfilter_targets).",".base64_encode($sf->ban_action)) . "\" name=\"sf[]\"></td>";
+			echo "<tr class=\"sf_row\" data-sf-index=\"".(int)$idx."\">";
+			/* Entries from the config file cannot be removed through RPC */
+			if (false&&!empty($sf->set_in_config))
+				echo "<td><input type=\"checkbox\" disabled title=\"Set in the configuration file\"></td>";
+			else
+				echo "<td><input type=\"checkbox\" value=\"" . h(base64_encode($sf->name).",".base64_encode($sf->match_type).",".base64_encode($sf->spamfilter_targets).",".base64_encode($sf->ban_action)) . "\" name=\"sf[]\"></td>";
 			echo "<td>".h($sf->match_type)."</td>";
 			echo "<td data-toggle=\"tooltip\" data-placement=\"bottom\" title=\"".h($sf->name)."\">".h(mb_strlen($sf->name) > 50 ? mb_substr($sf->name, 0, 50)."..." : $sf->name)."</td>";
 			echo "<td>".spamfilter_targets_to_string_with_info($sf->spamfilter_targets)."</td>";
@@ -325,5 +331,136 @@ $spamfilter = $rpc->spamfilter()->getAll();
 	</div>
 </form></div></div>
 
+<!-- View spamfilter entry -->
+<div class="modal" id="view_sf_entry" tabindex="-1" role="dialog" aria-labelledby="view_sf_entry_title" aria-hidden="true">
+	<div class="modal-dialog modal-xl" role="document">
+		<div class="modal-content">
+			<div class="modal-header">
+				<h5 class="modal-title" id="view_sf_entry_title">View spamfilter entry</h5>
+				<button type="button" class="close" data-dismiss="modal" aria-label="Close">
+				<span aria-hidden="true">&times;</span></button>
+			</div>
+			<div class="modal-body">
+				<ul class="nav nav-tabs" role="tablist">
+					<li class="nav-item" role="presentation"><a class="nav-link active" href="#sf_event_pane" aria-controls="sf_event_pane" role="tab" data-toggle="tab">Spamfilter</a></li>
+					<li class="nav-item" role="presentation"><a class="nav-link" href="#sf_json_pane" aria-controls="sf_json_pane" role="tab" data-toggle="tab">JSON</a></li>
+				</ul>
+
+				<div class="tab-content">
+					<div class="tab-pane show active" id="sf_event_pane">
+						<table class="table-sm table-responsive caption-top table-hover">
+							<tbody id="view_sf_entry_body"></tbody>
+						</table>
+					</div>
+					<div class="tab-pane" id="sf_json_pane">
+						<p class="card-text tdwrap" id="view_sf_entry_json"></p>
+					</div>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<style>
+	#sf_table tr.sf_row td:not(:first-child) { cursor: pointer; }
+	#view_sf_entry_body td:first-child { white-space: nowrap; padding-right: 1.5em; font-weight: bold; }
+</style>
+
+<script src="../js/json-formatter.umd.js"></script>
+<script>
+/* JSONFormatter turns every string that starts with "http" into a link.
+ * Spamfilter reasons/masks may contain arbitrary text, so never do that.
+ */
+Object.defineProperty(JSONFormatter.prototype, 'isUrl', { get: function () { return false; }, configurable: true });
+
+/* Data from PHP. The JSON_HEX_* flags make it safe to embed inside <script>. */
+var sf_list = <?php
+	$j = json_encode($spamfilter, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
+	echo ($j === false) ? '[]' : $j;
+?>;
+var sf_target_info = <?php
+	echo json_encode($spamfilter_target_info, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
+?>;
+
+function sf_targets_long(targets)
+{
+	if (!targets)
+		return '';
+	var out = [];
+	for (var i = 0; i < targets.length; i++)
+	{
+		var c = targets[i];
+		if (sf_target_info[c])
+			out.push(sf_target_info[c]['short_text'] + ' (' + sf_target_info[c]['long_text'] + ')');
+		else
+			out.push('?? (' + c + ')');
+	}
+	return out.join(', ');
+}
+
+function sf_val(v)
+{
+	if (v === null || v === undefined || v === '')
+		return '-';
+	return '' + v;
+}
+
+function sf_add_row(tbody, label, value, pre)
+{
+	var td = $('<td class="tdwrap">');
+	/* Always set as text, never as HTML */
+	if (pre)
+		td.append($('<pre class="tdwrap" style="margin:0">').text(sf_val(value)));
+	else
+		td.append($('<code>').text(sf_val(value)));
+	tbody.append($('<tr>').append($('<td>').text(label)).append(td));
+}
+
+function view_sf_entry(idx)
+{
+	var sf = sf_list[idx];
+	if (!sf)
+		return;
+
+	var tbody = $('#view_sf_entry_body').empty();
+	sf_add_row(tbody, 'ID', sf['id']);
+	sf_add_row(tbody, 'Type', sf['type_string'] || sf['type']);
+	sf_add_row(tbody, 'Match type', sf['match_type']);
+	sf_add_row(tbody, 'Mask', sf['name'], true);
+	if (sf['rule'])
+		sf_add_row(tbody, 'Rule', sf['rule'], true);
+	sf_add_row(tbody, 'Targets', sf_targets_long(sf['spamfilter_targets']));
+	sf_add_row(tbody, 'Action', sf['ban_action']);
+	sf_add_row(tbody, 'Action duration', sf['ban_duration_string']);
+	sf_add_row(tbody, 'Reason', sf['reason'], true);
+	sf_add_row(tbody, 'Set by', sf['set_by']);
+	sf_add_row(tbody, 'Set on', sf['set_at_string']);
+	sf_add_row(tbody, 'Expires', sf['expire_at_string']);
+	sf_add_row(tbody, 'Set in config', sf['set_in_config'] ? 'Yes' : 'No');
+	sf_add_row(tbody, 'Hits', sf['hits']);
+	sf_add_row(tbody, 'Last hit', sf['last_hit_at'] ? moment.utc(sf['last_hit_at']).local().format('YYYY-MM-DD HH:mm:ss') : '');
+	sf_add_row(tbody, 'Hits (exempted)', sf['hits_except']);
+	sf_add_row(tbody, 'Last hit (exempted)', sf['last_hit_except_at'] ? moment.utc(sf['last_hit_except_at']).local().format('YYYY-MM-DD HH:mm:ss') : '');
+
+	var j = new JSONFormatter(sf, 99);
+	$('#view_sf_entry_json').empty().append(j.render());
+
+	/* Always open on the first tab */
+	$('#view_sf_entry a[href="#sf_event_pane"]').tab('show');
+	$('#view_sf_entry').modal('show');
+}
+
+$(document).ready(function () {
+	/* Click anywhere on a row, except the checkbox cell */
+	$('#sf_table').on('click', 'tr.sf_row td', function () {
+		if ($(this).index() == 0)
+			return;
+		view_sf_entry($(this).closest('tr').data('sf-index'));
+	});
+});
+</script>
 
 <?php require_once '../inc/footer.php'; ?>
