@@ -540,7 +540,10 @@ if (!page_requires_no_config())
 
 $pages = [
 	"Overview"	 => ["script"=>""],
-	"Users"		=> ["script"=>"users/index.php"],
+	"Users"        => Array(
+    "Users"       => ["script" => "users/index.php"],
+    "User Lookup" => ["script" => "users/details.php"],
+	),
 	"Channels"	 => ["script"=>"channels/index.php"],
 	"Servers"	  => ["script"=>"servers/index.php"],
 	"Server Bans"  => [
