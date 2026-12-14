@@ -201,6 +201,7 @@ $base = parse_url(get_config("base_url"), PHP_URL_PATH) ?? '';
 $active_page = normalize_script(
     substr($_SERVER['SCRIPT_NAME'], strlen(rtrim($base, '/')))
 );
+$active_page = explode('/', $active_page)[0];
 
 function show_page_item($name, $page, $nestlevel, $small = false, $active_page = null)
 {
